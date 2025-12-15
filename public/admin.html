@@ -1,0 +1,206 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Админ — Трекер обращений</title>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <link rel="stylesheet" href="src/styles.css">
+</head>
+
+<body>
+
+<h2>Админ — Трекер обращений</h2>
+
+<div id="auth" class="card">
+    <h3>Вход</h3>
+
+    <input id="email" placeholder="электронная почта">
+    <input id="password" placeholder="пароль" type="password">
+
+    <button id="login">Войти</button>
+</div>
+
+<div id="app" class="card" style="display:none">
+    <p>Привет, <span id="userName"></span> — <a href="#" id="logout">Выйти</a></p>
+
+    <h3>Заявки</h3>
+
+    <label>Статус:</label>
+    <select id="filterStatus">
+        <option value="">Все</option>
+    </select>
+
+    <table id="tasksTable">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>User</th>
+                <th>Created</th>
+                <th>Updated</th>
+                <th>Status</th>
+                <th>Title</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <h3>Теги</h3>
+    <input id="tagName" placeholder="название тега">
+    <button id="createTag">Создать тег</button>
+    <ul id="tagsList"></ul>
+
+    <h3>Статусы</h3>
+    <input id="statusName" placeholder="название статуса">
+    <button id="createStatus">Создать статус</button>
+    <ul id="statusesList"></ul>
+</div>
+
+<div id="viewModal">
+    <div class="modal-content">
+        <h3 id="v_title"></h3>
+        <p id="v_desc"></p>
+
+        <div id="v_tags"></div>
+
+        <h4>Ответы</h4>
+        <div id="v_responses"></div>
+
+        <h4>Написать ответ / Изменить статус</h4>
+
+        <textarea id="resp_msg"></textarea>
+        <select id="resp_status"></select>
+
+        <button id="postResp">Отправить</button>
+        <button id="closeView" class="btn-secondary">Закрыть</button>
+    </div>
+</div>
+
+<script>
+
+function api(route, method='GET', data=null){
+    let url = 'api.php?path=' + route;
+
+    return $.ajax({
+        url: url,
+        method: method,
+        data: data ? JSON.stringify(data) : null,
+        contentType: 'application/json; charset=utf-8'
+    });
+}
+
+function loadStatuses(){
+    api('statuses').done(function(list){
+        $('#filterStatus').html('<option value="">Все</option>');
+        $('#resp_status').empty();
+        $('#statusesList').empty();
+
+        list.forEach(function(s){
+            $('#filterStatus').append(`<option value="${s.id}">${s.name}</option>`);
+            $('#resp_status').append(`<option value="${s.id}">${s.name}</option>`);
+            $('#statusesList').append(`<li>${s.id}: ${s.name}</li>`);
+        });
+    });
+}
+
+function loadTags(){
+    api('tags').done(function(list){
+        $('#tagsList').empty();
+        list.forEach(t => $('#tagsList').append(`<li>${t.id}: ${t.name}</li>`));
+    });
+}
+
+
+function loadTasks(){
+    api('tasks').done(function(list){
+        let tbody = $('#tasksTable tbody').empty();
+
+        list.forEach(function(t){
+            tbody.append(`
+                <tr>
+                    <td>${t.id}</td>
+                    <td>${t.user_id}</td>
+                    <td>${t.created_at}</td>
+                    <td>${t.updated_at}</td>
+                    <td>${t.status}</td>
+                    <td>${t.title}</td>
+                    <td><button class="view" data-id="${t.id}">Просмотр</button></td>
+                </tr>
+            `);
+        });
+    });
+}
+
+
+$(function(){
+
+    loadStatuses();
+    loadTags();
+
+    $('#login').click(function(){
+        api('login','POST',{
+            email: $('#email').val(),
+            password: $('#password').val()
+        })
+        .done(function(res){
+            $('#auth').hide();
+            $('#app').show();
+            $('#userName').text(res.user.email);
+            loadTasks();
+        })
+        .fail(function(xhr){
+            alert(xhr.responseJSON?.error || 'Login error');
+        });
+    });
+
+    $('#logout').click(function(e){
+        e.preventDefault();
+        api('logout').done(() => location.reload());
+    });
+
+    $('#createTag').click(function(){
+        api('tags','POST',{name: $('#tagName').val()})
+            .done(loadTags);
+    });
+
+    $('#createStatus').click(function(){
+        api('statuses','POST',{name: $('#statusName').val()})
+            .done(loadStatuses);
+    });
+
+    $(document).on('click','.view', function(){
+        let id = $(this).data('id');
+
+        api('task/'+id).done(function(t){
+            $('#v_title').text(t.title + ' (Status: '+t.status+')');
+            $('#v_desc').text(t.description);
+            $('#v_responses').empty();
+
+            t.responses.forEach(r =>
+                $('#v_responses').append(`<div><b>${r.created_at}</b>: ${r.message}</div>`)
+            );
+
+            $('#viewModal').data('id', id).show();
+        });
+    });
+
+    $('#postResp').click(function(){
+        let id = $('#viewModal').data('id');
+
+        api('task/'+id+'/responses','POST',{
+            message: $('#resp_msg').val(),
+            status_id: $('#resp_status').val()
+        })
+        .done(function(){
+            alert('Отправлено');
+            $('#viewModal').hide();
+            loadTasks();
+        });
+    });
+
+    $('#closeView').click(() => $('#viewModal').hide());
+});
+</script>
+
+</body>
+</html>

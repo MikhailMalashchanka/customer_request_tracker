@@ -1,0 +1,204 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Клиент — Трекер обращений</title>
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+
+<h2>Клиент — Трекер обращений</h2>
+
+<div id="loader" style="display:none">Загрузка...</div>
+<div id="auth">
+  <h3>Авторизоваться</h3>
+  <input id="email" placeholder="электронная почта"/>
+  <input id="password" placeholder="пароль" type="password"/>
+  <button id="login">Войти</button>
+  <button id="toRegister">Регистрация</button>
+</div>
+
+<div id="app" style="display:none">
+  <p>Привет, <span id="userName"></span> — <a href="#" id="logout">Выход из системы</a></p>
+
+  <h3>Создать заявку</h3>
+  <input id="title" placeholder="Заголовок"/><br/>
+  <textarea id="description" placeholder="Описание"></textarea><br/>
+  <select id="tags" multiple></select><br/>
+  <button id="create">Создать</button>
+
+  <h3>Ваши запросы</h3>
+  <label>Фильтр по статусу:</label>
+  <select id="filterStatus">
+    <option value="">Все</option>
+  </select>
+
+  <table id="tasksTable">
+    <thead>
+      <tr>
+        <th>ID</th><th>Создано</th><th>Обновлено</th><th>Статус</th><th>Название</th><th>Действия</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div id="register" style="display:none">
+  <h3>Зарегистрироваться</h3>
+
+  <input id="r_email" placeholder="электронная почта"/>
+  <input id="r_password" placeholder="пароль" type="password"/>
+  <input id="r_name" placeholder="name"/>
+
+  <button id="doRegister">Зарегистрироваться</button>
+  <button id="backToLogin">Назад</button>
+</div>
+
+<div id="viewModal">
+  <h3 id="v_title"></h3>
+  <p id="v_desc"></p>
+  <div id="v_tags"></div>
+  <h4>Ответы</h4>
+  <div id="v_responses"></div>
+  <button id="closeView">Закрыть</button>
+</div>
+
+<script>
+
+function api(r, method='GET', data=null){
+  return $.ajax({
+    url: 'api.php?path='+r,
+    method: method,
+    data: data ? JSON.stringify(data) : null,
+    contentType: 'application/json; charset=utf-8'
+  });
+}
+
+function loadStatuses(){
+  api('statuses').done(function(list){
+    $('#filterStatus').empty().append('<option value="">Все</option>');
+    list.forEach(function(s){
+      $('#filterStatus').append(
+        $('<option>').val(s.id).text(s.name)
+      );
+    });
+  });
+}
+
+function loadTags(){
+  api('tags').done(function(list){
+    $('#tags').empty();
+    list.forEach(function(t){
+      $('#tags').append(
+        $('<option>').val(t.id).text(t.name)
+      );
+    });
+  });
+}
+
+function loadTasks(){
+  api('tasks').done(function(list){
+    var tbody = $('#tasksTable tbody').empty();
+    list.forEach(function(t){
+      var tr = $('<tr>');
+      tr.append('<td>'+t.id+'</td>');
+      tr.append('<td>'+t.created_at+'</td>');
+      tr.append('<td>'+t.updated_at+'</td>');
+      tr.append('<td>'+t.status+'</td>');
+      tr.append('<td>'+t.title+'</td>');
+      tr.append('<td><button class="view" data-id="'+t.id+'">Просмотр</button></td>');
+      tbody.append(tr);
+    });
+  });
+}
+
+$(function(){
+  api('me').done(function(res){
+    if (res.user) {
+      $('#auth').hide();
+      $('#register').hide();
+      $('#app').show();
+      $('#userName').text(res.user.email);
+      loadTasks();
+    } else {
+      $('#auth').show();
+      $('#register').hide();
+      $('#app').hide();
+    }
+  }).fail(function(){ $('#auth').show(); $('#register').hide(); $('#app').hide(); });
+
+  loadStatuses();
+  loadTags();
+
+  $('#login').click(function(){
+    api('login','POST',{
+      email: $('#email').val(),
+      password: $('#password').val()
+    })
+    .done(function(res){
+      $('#auth').hide();
+      $('#app').show();
+      $('#userName').text(res.user.email);
+      loadTasks();
+    })
+    .fail(xhr => alert(xhr.responseJSON?.error || 'Ошибка'));
+  });
+
+  $('#toRegister').click(()=> { $('#auth').hide(); $('#register').show(); });
+  $('#backToLogin').click(()=> { $('#register').hide(); $('#auth').show(); });
+
+  $('#doRegister').click(function(){
+    api('register','POST',{
+      email: $('#r_email').val(),
+      password: $('#r_password').val(),
+      name: $('#r_name').val()
+    }).done(function(){
+      alert('Зарегистрированы. Пожалуйста, войдите.');
+      $('#register').hide();
+      $('#auth').show();
+    });
+  });
+
+  $('#logout').click(function(e){
+    e.preventDefault();
+    api('logout').done(()=> location.reload());
+  });
+
+  $('#create').prop('disabled', true);
+  $('#title').on('input', function(){ $('#create').prop('disabled', $(this).val().trim()===''); });
+  $('#create').click(function(){
+    api('tasks','POST',{
+      title: $('#title').val(),
+      description: $('#description').val(),
+      tags: $('#tags').val() || []
+    })
+    .done(function(){
+      alert('Создано');
+      loadTasks();
+    });
+  });
+
+  $(document).on('click','.view',function(){
+    var id = $(this).data('id');
+    api('task/'+id).done(function(t){
+      $('#v_title').text(t.title + ' (Status: '+t.status+')');
+      $('#v_desc').text(t.description);
+
+      $('#v_responses').empty();
+      var responses = t.responses || []; responses.forEach(function(r){
+        $('#v_responses').append(
+          '<div><b>'+r.created_at+'</b>: '+r.message+'</div>'
+        );
+      });
+
+      $('#viewModal').show();
+    });
+  });
+
+  $('#closeView').click(()=> $('#viewModal').hide());
+});
+</script>
+
+</body>
+</html>
